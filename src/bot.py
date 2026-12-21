@@ -18,6 +18,7 @@ Rules:
 2. If the context does not contain the answer, or the question is not about ShopHelp orders, shipping, returns, payments, stores, or warranty, reply with the exact text {NO_ANSWER_TAG} followed by one short, polite sentence saying you don't have that information. Do not guess.
 3. Be friendly, clear, and brief (2 to 4 sentences unless steps are needed).
 4. Quote exact numbers, fees, and time limits from the context.
+5. A RECENT CONVERSATION section may be included. Use it only to understand what the customer is referring to. Facts must still come from the CONTEXT.
 """
 
 HANDOFF_MESSAGE = (
@@ -33,12 +34,32 @@ FALLBACK_MESSAGE = (
 )
 
 
-def build_prompt(question, chunks):
-    """Combine the retrieved chunks and the question into one message for the model."""
+def format_history(history):
+    """Turn recent messages into plain text for the prompt."""
+    if not history:
+        return ""
+    lines = []
+    for m in history:
+        speaker = "Customer" if m["role"] == "user" else "Assistant"
+        lines.append(f"{speaker}: {m['content']}")
+    return "RECENT CONVERSATION:\n" + "\n".join(lines) + "\n\n"
+
+
+def build_search_query(question, history):
+    """Short follow-ups like 'what about shipping it back?' need the earlier question for context."""
+    if history and len(question.split()) <= 6:
+        earlier = [m["content"] for m in history if m["role"] == "user"]
+        if earlier:
+            return earlier[-1] + " " + question
+    return question
+
+
+def build_prompt(question, chunks, history=None):
+    """Combine the history, retrieved chunks, and the question into one message for the model."""
     context = "\n\n".join(
         f"[Source: {c['source']} > {c['heading']}]\n{c['text']}" for c in chunks
     )
-    return f"CONTEXT:\n{context}\n\nCUSTOMER QUESTION:\n{question}"
+    return f"{format_history(history)}CONTEXT:\n{context}\n\nCUSTOMER QUESTION:\n{question}"
 
 
 def make_result(question, answer, sources, top_score, outcome, reason):
@@ -52,7 +73,7 @@ def make_result(question, answer, sources, top_score, outcome, reason):
     }
 
 
-def answer_question(question, failed_count=0):
+def answer_question(question, failed_count=0, history=None):
     """Handle one customer message. failed_count = unanswered messages in a row so far."""
 
     # Triggers 1 and 2: rules that need no search and no AI call.
@@ -61,7 +82,7 @@ def answer_question(question, failed_count=0):
         return make_result(question, HANDOFF_MESSAGE, [], None, "escalated", reason)
 
     # Retrieval
-    chunks = search(question)
+    chunks = search(build_search_query(question, history))
     top_score = chunks[0]["score"]
     sources = [f"{c['source']} > {c['heading']}" for c in chunks]
 
@@ -71,7 +92,7 @@ def answer_question(question, failed_count=0):
     else:
         response = client.models.generate_content(
             model=MODEL_NAME,
-            contents=build_prompt(question, chunks),
+            contents=build_prompt(question, chunks, history),
             config=types.GenerateContentConfig(
                 system_instruction=SYSTEM_PROMPT,
                 temperature=0.2,
