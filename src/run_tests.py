@@ -11,7 +11,7 @@ def run():
         result = answer_question(q)
         print(f"Q: {q}")
         print(f"A: {result['answer']}")
-        print(f"   top score: {result['top_score']:.3f} | best source: {result['sources'][0]}\n")
+        print(f"   outcome: {result['outcome']} | reason: {result['reason']} | top score: {result['top_score']}\n")
         time.sleep(2)   # pause so we don't hit the free-tier rate limit
 
 

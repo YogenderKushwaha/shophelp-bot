@@ -13,3 +13,5 @@ DATA_DIR = BASE_DIR / "data"
 INDEX_PATH = BASE_DIR / "index" / "chunks.json" # where we save the searchable index
 
 TOP_K = 3                                       # how many chunks to retrieve per question 
+
+LOW_CONFIDENCE_THRESHOLD = 0.52   # catches the weather question (0.497); the NO_ANSWER tag handles near-misses

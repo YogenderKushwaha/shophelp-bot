@@ -1,61 +1,118 @@
-import os 
+import os
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
-from config import MODEL_NAME
+from config import MODEL_NAME, LOW_CONFIDENCE_THRESHOLD
 from search import search
+from escalation import check_before_answering
 
 load_dotenv()
+client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
-client = genai.Client(api_key= os.getenv("GEMINI_API_KEY"))
+NO_ANSWER_TAG = "[NO_ANSWER]"
 
-SYSTEM_PROMPT = """You are ShopHelp's cutomer support assistant for a retail store
+SYSTEM_PROMPT = f"""You are ShopHelp's customer support assistant for a retail store.
 
 Rules:
 1. Answer ONLY using the CONTEXT provided with each question. Never use outside knowledge about policies, prices, or times.
-2. If the context does not contain the answer, say you don't have that information and suggest contacting a support agent. Do not guess.
-3. If the question is not about ShopHelp orders, shipping, returns, payments, stores, or warranty, politely say you can only help with ShopHelp questions.
-4. Be friendly, clear, and brief (2 to 4 sentences unless steps are needed).
-5. Quote exact numbers, fees, and time limits from the context.
+2. If the context does not contain the answer, or the question is not about ShopHelp orders, shipping, returns, payments, stores, or warranty, reply with the exact text {NO_ANSWER_TAG} followed by one short, polite sentence saying you don't have that information. Do not guess.
+3. Be friendly, clear, and brief (2 to 4 sentences unless steps are needed).
+4. Quote exact numbers, fees, and time limits from the context.
 """
 
+HANDOFF_MESSAGE = (
+    "I'm sorry I couldn't fully help with this. I'm connecting you with a human "
+    "support agent now. (Demo: in a real deployment, this would open a live chat "
+    "or support ticket.)"
+)
 
-def build_prompt(question, chunks): 
-    """Combine the retrieved chunks and the questions into one message for the model ."""
+FALLBACK_MESSAGE = (
+    "I'm sorry, I don't have information about that. I can help with ShopHelp "
+    "orders, shipping, returns, payments, stores, and warranty. Could you rephrase, "
+    "or ask about one of those topics?"
+)
+
+
+def build_prompt(question, chunks):
+    """Combine the retrieved chunks and the question into one message for the model."""
     context = "\n\n".join(
-        f"[Source: {c['source']}> {c['heading']}]\n{c['text']}" for c in chunks
+        f"[Source: {c['source']} > {c['heading']}]\n{c['text']}" for c in chunks
     )
-    return f"CONTEXT:\n{context}\n\nCUSTOMER QUESTION: \n{question}"
+    return f"CONTEXT:\n{context}\n\nCUSTOMER QUESTION:\n{question}"
 
-def answer_question(question):
-    """Retrieve relevant chunks, ask the model, and return the answer with details."""
-    chunks = search(question)
-    prompt = build_prompt(question, chunks)
 
-    response = client.models.generate_content(
-        model=MODEL_NAME,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            temperature=0.2,   # low = more consistent, less creative
-        ),
-    )
-
+def make_result(question, answer, sources, top_score, outcome, reason):
     return {
         "question": question,
-        "answer": response.text,
-        "sources": [f"{c['source']} > {c['heading']}" for c in chunks],
-        "top_score": chunks[0]["score"],   # we'll use this for escalation in Phase 6
+        "answer": answer,
+        "sources": sources,
+        "top_score": top_score,
+        "outcome": outcome,   # "answered", "fallback", or "escalated"
+        "reason": reason,     # why it was a fallback or escalation (None if answered)
     }
+
+
+def answer_question(question, failed_count=0):
+    """Handle one customer message. failed_count = unanswered messages in a row so far."""
+
+    # Triggers 1 and 2: rules that need no search and no AI call.
+    reason = check_before_answering(question)
+    if reason:
+        return make_result(question, HANDOFF_MESSAGE, [], None, "escalated", reason)
+
+    # Retrieval
+    chunks = search(question)
+    top_score = chunks[0]["score"]
+    sources = [f"{c['source']} > {c['heading']}" for c in chunks]
+
+    # Trigger 3: nothing in our documents is close to the question.
+    if top_score < LOW_CONFIDENCE_THRESHOLD:
+        unanswered, answer, why = True, FALLBACK_MESSAGE, "low_retrieval_score"
+    else:
+        response = client.models.generate_content(
+            model=MODEL_NAME,
+            contents=build_prompt(question, chunks),
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT,
+                temperature=0.2,
+            ),
+        )
+        text = response.text.strip()
+        unanswered = text.startswith(NO_ANSWER_TAG)
+        answer = text.replace(NO_ANSWER_TAG, "").strip()
+        why = "model_no_answer"
+
+    if not unanswered:
+        return make_result(question, answer, sources, top_score, "answered", None)
+
+    # Trigger 4: the bot failed before in this conversation, so stop trying.
+    if failed_count >= 1:
+        return make_result(question, HANDOFF_MESSAGE, sources, top_score,
+                           "escalated", "repeated_failure")
+
+    return make_result(question, answer, sources, top_score, "fallback", why)
+
 
 if __name__ == "__main__":
     print("ShopHelp bot ready. Type 'quit' to exit.\n")
+    failed_count = 0   # the bot's short-term memory of how many misses in a row
+
     while True:
         question = input("You: ").strip()
         if question.lower() in ("quit", "exit"):
             break
         if not question:
             continue
-        result = answer_question(question)
+
+        result = answer_question(question, failed_count)
         print(f"\nBot: {result['answer']}")
-        print(f"     (sources: {', '.join(result['sources'])})\n")   
+        print(f"     [outcome: {result['outcome']} | reason: {result['reason']} | "
+              f"score: {result['top_score']}]\n")
+
+        if result["outcome"] == "escalated":
+            print("--- Conversation transferred to a human agent ---")
+            break
+        elif result["outcome"] == "fallback":
+            failed_count += 1
+        else:
+            failed_count = 0   # a good answer resets the counter
