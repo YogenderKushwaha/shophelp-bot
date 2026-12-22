@@ -8,19 +8,19 @@ from config import BASE_DIR
 DB_PATH=BASE_DIR / "logs" / "Chatlogs.db"
 
 @contextmanager
-def db():
+def db(path=DB_PATH):
     """Open the database, save changes when done, and always close it."""
-    DB_PATH.parent.mkdir(exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    try: 
+    path.parent.mkdir(exist_ok=True)
+    conn = sqlite3.connect(path)
+    try:
         yield conn
         conn.commit()
     finally:
         conn.close()
 
-def init_db():
+def init_db(path=DB_PATH):
     """Create the tables if they don't exist yet. Safe to run many times."""
-    with db() as conn:
+    with db(path) as conn:
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS conversations (
                 conv_id    TEXT PRIMARY KEY,
