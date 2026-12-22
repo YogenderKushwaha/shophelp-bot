@@ -1,8 +1,12 @@
+import time
 import uuid
 import streamlit as st
+
+import db
 from bot import answer_question
 
 st.set_page_config(page_title="ShopHelp Support", page_icon="🛍️")
+db.init_db()
 
 
 def new_conversation():
@@ -16,12 +20,14 @@ def new_conversation():
 def save_feedback(index):
     """Runs when the user clicks thumbs up/down on message number `index`."""
     key = f"fb_{st.session_state.conv_id}_{index}"
-    st.session_state.messages[index]["feedback"] = st.session_state[key]
+    value = st.session_state[key]   # 1 = up, 0 = down, None = cleared
+    msg = st.session_state.messages[index]
+    msg["feedback"] = value
+    db.set_feedback(msg["db_id"], value)
 
 
 def show(text):
     # Streamlit treats $...$ as math, which would garble "$5.99 ... $50".
-    # A backslash before each dollar sign turns that off.
     st.markdown(text.replace("$", "\\$"))
 
 
@@ -39,6 +45,7 @@ with st.sidebar:
     show_debug = st.checkbox("Show debug info", value=True)
     st.button("Start new conversation", on_click=new_conversation)
     st.caption(f"Conversation ID: {st.session_state.conv_id}")
+    st.caption("Chats are logged for this demo. Please don't enter personal information.")
 
 # --- Main page ---
 st.title("ShopHelp Support")
@@ -57,7 +64,7 @@ for i, msg in enumerate(st.session_state.messages):
                 sources = ", ".join(msg["sources"]) or "none"
                 st.caption(
                     f"outcome: {msg['outcome']} | reason: {msg['reason']} | "
-                    f"score: {score} | sources: {sources}"
+                    f"score: {score} | {msg['latency_ms']} ms | sources: {sources}"
                 )
             st.feedback(
                 "thumbs",
@@ -86,9 +93,11 @@ if user_input:
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
             try:
+                start = time.perf_counter()
                 result = answer_question(
                     user_input, st.session_state.failed_count, history
                 )
+                latency_ms = int((time.perf_counter() - start) * 1000)
             except Exception as e:
                 st.session_state.messages.pop()   # remove the unanswered question
                 st.error(
@@ -105,6 +114,12 @@ if user_input:
     else:
         st.session_state.failed_count = 0
 
+    # Save to the database
+    turn = sum(1 for m in st.session_state.messages if m["role"] == "user")
+    db_id = db.log_message(
+        st.session_state.conv_id, turn, user_input, result, latency_ms
+    )
+
     st.session_state.messages.append({
         "role": "assistant",
         "content": result["answer"],
@@ -112,6 +127,8 @@ if user_input:
         "reason": result["reason"],
         "score": result["top_score"],
         "sources": result["sources"],
-        "feedback": None,   # filled in if the user clicks thumbs up/down
+        "latency_ms": latency_ms,
+        "db_id": db_id,       # lets the thumbs buttons find this row later
+        "feedback": None,
     })
-    st.rerun()   # redraw so the new answer appears with its feedback button
+    st.rerun()
