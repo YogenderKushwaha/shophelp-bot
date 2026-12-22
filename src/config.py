@@ -1,3 +1,4 @@
+import os 
 from pathlib import Path
 
 # Project root = the folder that contains "src"
@@ -21,3 +22,14 @@ VARIANTS = {
     "A": {"top_k": 3},   # control: the current bot
     "B": {"top_k": 5},   # treatment: retrieve more chunks
 }
+
+def get_api_key():
+    """Find the Gemini key: environment variable first, then Streamlit secrets."""
+    key = os.getenv("GEMINI_API_KEY")
+    if key:
+        return key
+    try:
+        import streamlit as st
+        return st.secrets["GEMINI_API_KEY"]
+    except Exception:
+        return None

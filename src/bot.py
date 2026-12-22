@@ -2,12 +2,12 @@ import os
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
-from config import MODEL_NAME, LOW_CONFIDENCE_THRESHOLD, VARIANTS
+from config import MODEL_NAME, LOW_CONFIDENCE_THRESHOLD, VARIANTS, get_api_key
 from search import search
 from escalation import check_before_answering
 
 load_dotenv()
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+client = genai.Client(api_key=get_api_key())
 
 NO_ANSWER_TAG = "[NO_ANSWER]"
 

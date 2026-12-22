@@ -7,6 +7,8 @@ import db
 from bot import answer_question
 
 st.set_page_config(page_title="ShopHelp Support", page_icon="🛍️")
+MAX_INPUT_CHARS = 500          # longest message we accept
+MAX_MESSAGES_PER_SESSION = 40  # total questions per browser session
 db.init_db()
 
 
@@ -36,6 +38,9 @@ def show(text):
 # --- Memory: set up once per browser session ---
 if "conv_id" not in st.session_state:
     new_conversation()
+
+if "total_messages" not in st.session_state:
+    st.session_state.total_messages = 0   # not reset by "new conversation"
 
 # --- Sidebar ---
 with st.sidebar:
@@ -89,7 +94,14 @@ user_input = st.chat_input(
 )
 
 if user_input:
+    if len(user_input) > MAX_INPUT_CHARS:
+        st.warning(f"Please keep messages under {MAX_INPUT_CHARS} characters.")
+        st.stop()
+    if st.session_state.total_messages >= MAX_MESSAGES_PER_SESSION:
+        st.warning("Demo limit reached for this session. Please come back later.")
+        st.stop()
     history = st.session_state.messages[-6:]   # recent turns, taken BEFORE adding the new one
+
     st.session_state.messages.append({"role": "user", "content": user_input})
     with st.chat_message("user"):
         show(user_input)
@@ -125,6 +137,8 @@ if user_input:
         st.session_state.conv_id, turn, user_input, result, latency_ms,
         variant=st.session_state.variant,
         )
+
+    st.session_state.total_messages += 1
 
     st.session_state.messages.append({
         "role": "assistant",

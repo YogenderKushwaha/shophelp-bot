@@ -3,10 +3,10 @@ import numpy as np
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
-from config import EMBED_MODEL, EMBED_DIMENSIONS
+from config import EMBED_MODEL, EMBED_DIMENSIONS, get_api_key
 
 load_dotenv()
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+client = genai.Client(api_key=get_api_key())
 
 
 def embed_texts(texts):
