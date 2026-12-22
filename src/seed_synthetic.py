@@ -6,7 +6,7 @@ from config import BASE_DIR
 from db import db, init_db
 
 SYNTHETIC_DB_PATH = BASE_DIR / "logs" / "synthetic.db"
-N_CONVERSATIONS = 600
+N_CONVERSATIONS = 6000
 DAYS = 30
 
 # The two bot versions. B is slightly better at answering and slightly slower

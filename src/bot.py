@@ -2,7 +2,7 @@ import os
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
-from config import MODEL_NAME, LOW_CONFIDENCE_THRESHOLD
+from config import MODEL_NAME, LOW_CONFIDENCE_THRESHOLD, VARIANTS
 from search import search
 from escalation import check_before_answering
 
@@ -73,7 +73,7 @@ def make_result(question, answer, sources, top_score, outcome, reason):
     }
 
 
-def answer_question(question, failed_count=0, history=None):
+def answer_question(question, failed_count=0, history=None, variant="A"):
     """Handle one customer message. failed_count = unanswered messages in a row so far."""
 
     # Triggers 1 and 2: rules that need no search and no AI call.
@@ -82,7 +82,7 @@ def answer_question(question, failed_count=0, history=None):
         return make_result(question, HANDOFF_MESSAGE, [], None, "escalated", reason)
 
     # Retrieval
-    chunks = search(build_search_query(question, history))
+    chunks = search(build_search_query(question, history), k=VARIANTS[variant]["top_k"])
     top_score = chunks[0]["score"]
     sources = [f"{c['source']} > {c['heading']}" for c in chunks]
 

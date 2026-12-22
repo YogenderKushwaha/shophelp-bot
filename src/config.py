@@ -15,3 +15,9 @@ INDEX_PATH = BASE_DIR / "index" / "chunks.json" # where we save the searchable i
 TOP_K = 3                                       # how many chunks to retrieve per question 
 
 LOW_CONFIDENCE_THRESHOLD = 0.52   # catches the weather question (0.497); the NO_ANSWER tag handles near-misses
+
+# A/B test variants. Each variant changes one setting.
+VARIANTS = {
+    "A": {"top_k": 3},   # control: the current bot
+    "B": {"top_k": 5},   # treatment: retrieve more chunks
+}

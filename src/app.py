@@ -1,6 +1,7 @@
 import time
 import uuid
 import streamlit as st
+import random
 
 import db
 from bot import answer_question
@@ -15,6 +16,7 @@ def new_conversation():
     st.session_state.messages = []
     st.session_state.failed_count = 0
     st.session_state.escalated = False
+    st.session_state.variant = random.choice(["A", "B"])
 
 
 def save_feedback(index):
@@ -43,6 +45,8 @@ with st.sidebar:
         "shipping, returns, payments, stores, or warranty."
     )
     show_debug = st.checkbox("Show debug info", value=True)
+    if show_debug:
+        st.caption(f"Bot version (A/B): {st.session_state.variant}")
     st.button("Start new conversation", on_click=new_conversation)
     st.caption(f"Conversation ID: {st.session_state.conv_id}")
     st.caption("Chats are logged for this demo. Please don't enter personal information.")
@@ -95,8 +99,9 @@ if user_input:
             try:
                 start = time.perf_counter()
                 result = answer_question(
-                    user_input, st.session_state.failed_count, history
-                )
+                    user_input, st.session_state.failed_count, history,
+                    variant=st.session_state.variant,
+                    )
                 latency_ms = int((time.perf_counter() - start) * 1000)
             except Exception as e:
                 st.session_state.messages.pop()   # remove the unanswered question
@@ -117,8 +122,9 @@ if user_input:
     # Save to the database
     turn = sum(1 for m in st.session_state.messages if m["role"] == "user")
     db_id = db.log_message(
-        st.session_state.conv_id, turn, user_input, result, latency_ms
-    )
+        st.session_state.conv_id, turn, user_input, result, latency_ms,
+        variant=st.session_state.variant,
+        )
 
     st.session_state.messages.append({
         "role": "assistant",
