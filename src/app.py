@@ -49,7 +49,7 @@ with st.sidebar:
         "A demo support bot for a fictional retailer. Ask about orders, "
         "shipping, returns, payments, stores, or warranty."
     )
-    show_debug = st.checkbox("Show debug info", value=True)
+    show_debug = st.checkbox("Show debug info", value=False)
     if show_debug:
         st.caption(f"Bot version (A/B): {st.session_state.variant}")
     st.button("Start new conversation", on_click=new_conversation)
